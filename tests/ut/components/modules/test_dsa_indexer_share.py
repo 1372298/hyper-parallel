@@ -27,7 +27,7 @@ from hyper_parallel.core.activation_memory.api import checkpoint
 from hyper_parallel.components.modules.attention.deepseek_sparse_attention import (
     deepseek_sparse_attention as impl,
 )
-from hyper_parallel.components.modules import DeepseekSparseAttention
+from hyper_parallel.components.modules import DeepseekSparseAttention, MTPLayer, MTPSequence, build_mtp
 from hyper_parallel.components.modules.attention.deepseek_sparse_attention.cp_deepseek_sparse_attention import (
     CPDeepseekSparseAttentionModule, CPSparseAttentionSequenceMetadata, _gather_key_banks,
 )
@@ -125,6 +125,19 @@ class Stack(nn.Module):
             attention, _, index_state = result
             hidden = hidden + attention
         return hidden
+
+
+class PredictionDecoder(nn.Module):
+    """Propagate the attention state across the model-owned decoder boundary."""
+
+    def __init__(self, step: int) -> None:
+        super().__init__()
+        self.attn = DeepseekSparseAttention(config=config(index_share_for_mtp_iteration=True), layer_idx=3 + step)
+
+    def forward(self, hidden: torch.Tensor, **kwargs) -> tuple[torch.Tensor, impl.IndexShareState]:
+        """Return the residual and the explicit index state."""
+        output, _, state = self.attn(hidden, **kwargs)
+        return hidden + output, state
 
 
 class TestIndexerShare(unittest.TestCase):
@@ -302,3 +315,74 @@ class TestIndexerShare(unittest.TestCase):
                     (attention[1].sum() + attention[3].sum()).backward()
                     self.assertIsNotNone(tensors[4].grad)
                     self.assertIsNotNone(tensors[6].grad)
+
+    def test_mtp_reuses_post_gather_banks_and_only_projects_query(self) -> None:
+        """Only the shared bank connects this consumer's loss to the producer."""
+        model_config = config(index_share_for_mtp_iteration=True, attention_bias=True)
+        producer, consumer = [
+            DeepseekSparseAttention(config=model_config, layer_idx=i, kv_cp_size=2)
+            for i in (3, 4)
+        ]
+        producer, consumer = [prepare_model_components(m, {"cp_size": 2})[0] for m in (producer, consumer)]
+        context = MagicMock(size=2, rank=1)
+        context.gather_sequence.side_effect = lambda value, dim: (torch.cat((value, value), dim), None)
+        producer._cp_context = consumer._cp_context = context
+        hidden = torch.randn(1, 4, 16)
+        with kernels() as (index, attention, _, loss, _):
+            _, _, state = producer(hidden, actual_seq_len=[3, 8])
+            output, _, returned = consumer(hidden, actual_seq_len=[3, 8], index_state=state)
+            output.sum().backward()
+        self.assertEqual((context.gather_sequence.call_count, index.call_count, loss.call_count), (3, 1, 1))
+        self.assertIs(returned, state)
+        self.assertEqual(state.leader, 3)
+        self.assertEqual(state.kv_bank[0].shape[1], 5)
+        self.assertIs(attention.call_args.args[1], state.kv_bank[0])
+        self.assertIs(attention.call_args.args[3], state.kv_bank[1])
+        self.assertIs(attention.call_args.args[4], state.topk)
+        self.assertIsNone(consumer.kv_a_layernorm.weight.grad)
+        rows = consumer.q_lora_rank
+        for layer, has_kv_grad in ((producer, True), (consumer, False)):
+            gradient = layer.linear_qkv.weight.grad
+            self.assertEqual(bool(gradient[rows:].count_nonzero()), has_kv_grad)
+        self.assertGreater(consumer.linear_qkv.weight.grad[:rows].norm().item(), 0)
+
+    def test_mtp_dense_warmup_and_stage_change(self) -> None:
+        """Dense depths keep their indexers and reject stale state after warm-up."""
+        first, second = [PredictionDecoder(step).attn for step in (0, 1)]
+        first.dsa_dense_warm_up = second.dsa_dense_warm_up = True
+        hidden = torch.randn(1, 4, 16)
+        with kernels() as (index, _, flash, _, loss):
+            _, _, state = first(hidden)
+            _, _, returned = second(hidden, index_state=state)
+            self.assertIs(returned, state)
+            self.assertIsNone(state.kv_bank)
+            self.assertEqual((index.call_count, flash.call_count, loss.call_count), (0, 2, 2))
+            second.dsa_dense_warm_up = False
+            with self.assertRaisesRegex(ValueError, "matching stage"):
+                second(hidden, index_state=state)
+            with self.assertRaisesRegex(ValueError, "step zero"):
+                second(hidden)
+
+    def test_mtp_recompute_keeps_step_zero_gradients(self) -> None:
+        """Compare all gradients across three steps and independent forwards."""
+        model = build_mtp(3, layer_factory=lambda step: MTPLayer(16, PredictionDecoder(step)))
+        embedding = nn.Embedding(8, 16)
+        hidden = torch.randn(1, 6, 16, requires_grad=True)
+        tokens = torch.arange(6).unsqueeze(0)
+        sequence = MTPSequence(tokens, tokens + 1)
+        gradients = []
+        for recompute in (False, True):
+            with kernels() as (index, attention, *_):
+                output = model(hidden, tokens, embedding=embedding, sequence=sequence, checkpoint_layers=recompute)
+                self.assertEqual(index.call_count, 1)
+                self.assertEqual(attention.call_count, 3)
+                for call in attention.call_args_list[1:]:
+                    self.assertIs(call.args[1], attention.call_args_list[0].args[1])
+                gradients.append(torch.autograd.grad(
+                    output.hidden_states[-1].sum(), (hidden, embedding.weight, *model.parameters()), allow_unused=True,
+                ))
+                if not recompute:
+                    reference = output.hidden_states
+                else:
+                    torch.testing.assert_close(output.hidden_states, reference)
+        torch.testing.assert_close(gradients[0], gradients[1])

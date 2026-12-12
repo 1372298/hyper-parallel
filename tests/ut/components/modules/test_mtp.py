@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import copy
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 from torch import nn
 import yaml
 
-from hyper_parallel.components.modules import MultiTokenPrediction, MTPLayer, build_mtp
+from hyper_parallel.components.modules import MultiTokenPrediction, MTPLayer, MTPSequence, build_mtp
 from hyper_parallel.components.losses import compute_mtp_loss
 from hyper_parallel.trainer.config.resolver import resolve_config
 
@@ -93,6 +93,41 @@ class TestMTP(unittest.TestCase):
         torch.testing.assert_close(observed[0], self.tokens[:, 1:])
         torch.testing.assert_close(observed[1], self.tokens[:, 2:])
         self.assertEqual([tuple(x.shape) for x in output.logits], [(2, 4, 13), (2, 3, 13)])
+
+    def test_fixed_length_packed_fields(self) -> None:
+        """Conditioning and supervision stop at padding and document boundaries."""
+        tokens = torch.arange(7).unsqueeze(0)
+        sequence = MTPSequence(torch.tensor([[0, 1, 2, 0, 1, 2, 3]]), tokens + 1,
+                               document_ends=(3, 7), token_mask=tokens < 6, ignore_index=-1)
+        first, second = sequence.steps(tokens, 2)
+        self.assertEqual(first[0].tolist(), [[1, 2, 0, 4, 5, 0, 0]])
+        self.assertEqual(first[1].tolist(), [[2, -1, -1, 5, -1, -1, -1]])
+        self.assertEqual(first[2]["position_ids"].tolist(), [[1, 2, 0, 1, 2, 0, 0]])
+        self.assertEqual(first[2]["sequence_ids"].tolist(), [[0, 0, 0, 1, 1, 1, 1]])
+        self.assertEqual(second[0].tolist(), [[2, 0, 0, 5, 0, 0, 0]])
+        self.assertEqual(second[1].tolist(), [[-1] * 7])
+        self.assertEqual(second[2]["token_mask"].tolist(), [[True, False, False, True, False, False, False]])
+        self.assertEqual(second[2]["actual_seq_len"], (3, 7))
+
+    def test_cp_halo_advances_only_inside_the_document(self) -> None:
+        """A rank receives the next shard's first token even if one batch row ends here."""
+        group, request = Mock(), Mock()
+        tokens = torch.tensor([[0, 1], [4, 5]])
+        sequence = MTPSequence(tokens, tokens + 1, document_ends=(4, 6, 8), cp_group=group)
+
+        def receive(_op, buffer, peer, borrowed_group):
+            self.assertIs(borrowed_group, group)
+            self.assertEqual(peer, 7)
+            buffer.copy_(torch.tensor([[2, 6], [2, 0], [1, 1], [3, 7]]))
+
+        with patch.multiple("torch.distributed", get_rank=Mock(return_value=0), get_world_size=Mock(return_value=2),
+                            get_global_rank=Mock(return_value=7), P2POp=receive,
+                            batch_isend_irecv=Mock(return_value=[request])):
+            ids, labels, metadata = next(sequence.steps(tokens, 1))
+        request.wait.assert_called_once_with()
+        self.assertEqual(ids.tolist(), [[1, 2], [5, 0]])
+        self.assertEqual(labels.tolist(), [[2, 3], [-100, -100]])
+        self.assertEqual(metadata["token_mask"].tolist(), [[True, True], [True, False]])
 
     def test_uses_post_normalized_state_for_next_depth(self) -> None:
         """A changed post_norm scale propagates to the next depth's input."""

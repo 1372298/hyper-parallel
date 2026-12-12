@@ -121,3 +121,37 @@ Indexer 投影。仅当本层有效 KL 系数非零时，dense 路径才准备 F
 - 主干共享支持训练时的 Local 和 CP 路径。Top-K offload 和推理 KV cache 属于独立的执行场景。
 - [单元测试](../../../../../tests/ut/components/modules/test_dsa_indexer_share.py)覆盖默认兼容性、Top-K 复用、
   参数归属、loss 系数、forward 状态隔离、重计算前向和梯度，以及模拟 CP gather。真实多卡 CP 数值与吞吐需在目标环境验证。
+
+## MTP 跨预测步共享 Top-K 和 KV bank
+
+模型适配器在 DSA 的 config 中设置 `index_share_for_mtp_iteration: true`，默认关闭。
+每个 MTP decoder 使用独立参数，构造 DSA 时传入全局层号 `num_hidden_layers + step`，从 Step 0 开始。
+主干的分组和 KL 分摊策略只作用于主干层。`build_mtp` 沿用原有接口。
+
+| 训练阶段 | Step 0 | 后续 step |
+| --- | --- | --- |
+| Sparse | 运行 Indexer，在 CP 通信完成后保存 Top-K 和压缩 KV，按配置计算 Indexer KL | 只投影 Query 并对 Query 应用 RoPE，跳过 Indexer、KV 降维、KV 归一化、Key RoPE 和 KV gather |
+| Dense warm-up | 独立计算 attention 和 Indexer KL | 与 Step 0 相同，各步使用自己的参数 |
+
+适配器的 decoder 接收可选的 `index_state=None`，传给 DSA，将 DSA 的三个返回值解包为
+`output, _, state`，再向 MTP 返回 `(hidden_states, state)`。MTP 每次前向只保留 Step 0 返回的状态。
+`IndexShareState.kv_bank` 包含可求导的 `(latent_kv, key_rope)`。Top-K 沿用 Step 0 的物理行和 KV 坐标。
+后续步仍使用本层的 MLA 吸收和输出投影权重，KV 梯度回到 Step 0。
+
+共享时传入 [MTPSequence](../../common/mtp_sequence.py) 保持各步物理长度相同。未传入时，
+普通 MTP 保留原来的逐步裁剪行为。下面的 `shift_labels` 是主模型已移位的下一 token 标签。
+
+```python
+from hyper_parallel.components.modules import MTPSequence
+
+sequence = MTPSequence(position_ids, shift_labels, document_ends=cu_seq_lens_q[1:], cp_group=cp_group)
+output = mtp(hidden_states, input_ids, embedding=embedding, head=head, sequence=sequence)
+```
+
+- `document_ends` 为全局累计物理文档端点，每个 batch 行都要结束一个文档。CP 使用现有的连续等长切分组，
+  逐步向左邻居发送首个 token 的元数据，从右邻居接收下一行。各步沿用相同的 `actual_seq_len`，文档之间互不借用 token。
+- 文档尾有 padding 时传入真实 token 的布尔 `token_mask`。decoder 将移位后的 `position_ids` 用于 RoPE，
+  将 `token_mask`、`sequence_ids` 和 `num_sequences` 传给支持 mask 的 MoE，排除占位行的负载统计和均衡损失。
+- `output.targets` 已逐步对齐，忽略位默认为 `-100`。完整词表可调用
+  `compute_mtp_loss(output.logits, shift_labels, per_depth_targets=output.targets)`，分布式归约由适配器处理。
+- `checkpoint_layers=True` 使用逐层非重入重计算。Step 0 的状态作为后续层的显式输入，保留到对应反向完成。
