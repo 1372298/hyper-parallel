@@ -4,6 +4,7 @@
 HyperParallel 也支持直接用 Hugging Face 的配置和权重训练原生 Qwen3。 [原生 Transformers 单卡教程](#原生-transformers)
 
 下面以完整的 Qwen3-0.6B 官方权重和 WikiText-103 为例。训练命令默认跑 3 步。
+随机初始化、4K 离线数据的单卡注意力对照和八卡 MFU 验收见 [Qwen3 掩码复用实验](../../../examples/qwen3_mfu/README.md)。
 
 ## 1. 目录结构
 

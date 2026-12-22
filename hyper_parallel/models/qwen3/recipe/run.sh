@@ -19,5 +19,13 @@ else
                    --fsdp_config.dp_shard_size=4 --training.global_batch_size=4)
 fi
 
+if [[ "${1:-}" == --mfu-experiment ]]; then
+    shift
+    : "${RISER_TRIAL_DIR:?Use examples/qwen3_mfu/run.sh replay}"
+    exec python -m torch.distributed.run --standalone --nproc_per_node="$nproc" \
+        examples/qwen3_mfu/tools/worker.py examples/training_demo/train_text.py \
+        "$Q3_RUN_DIR/offline.yaml" "${parallel_args[@]}" "$@"
+fi
+
 exec torchrun --standalone --nproc_per_node="$nproc" \
     examples/training_demo/train_text.py "$SCRIPT_DIR/qwen3.yaml" "${parallel_args[@]}" "$@"

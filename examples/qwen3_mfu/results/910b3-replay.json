@@ -1,0 +1,153 @@
+{
+  "source": {
+    "tools/probe.py": "16c8074f3905e3ea9fdc6bf0b0acf16fb940727f111de3c0d6d3bf2bd92ed9f6",
+    "tools/variants/reuse_mask.py": "a5bf4d8dfff6a27367b009a477bfc863b33c7e80fe3b1149d99e61a57e633e12",
+    "boundaries.json": "3f0219192554193b4fbce6c3ba1ba2d5665aabd47634efae4ec51e694a88dc03",
+    "tools/replay_probe.py": "e8e89962a53cd046228900da21562d624d2f0247d91bd1a08cb150534cd258fb"
+  },
+  "env": {
+    "torch": "2.13.0+cpu",
+    "torch_npu": "2.13.0",
+    "cann": "9.2.0",
+    "device": "Ascend910B3"
+  },
+  "seed": 42,
+  "shape": [
+    [
+      1,
+      4,
+      4096,
+      128
+    ],
+    [
+      1,
+      2,
+      4096,
+      128
+    ],
+    [
+      1,
+      2,
+      4096,
+      128
+    ]
+  ],
+  "checks": {
+    "exact": true,
+    "parity": true,
+    "fallback": true,
+    "calls": {
+      "build": 3,
+      "reuse": 15
+    },
+    "median_ms": 1.0841719922609627,
+    "required_calls": {
+      "reuse": 108,
+      "build": 4
+    },
+    "metrics": "bitwise y, dQ, dK, dV"
+  },
+  "groups_of_28_ms": [
+    {
+      "baseline": 40.880606044083834,
+      "reuse": 23.59987294767052
+    },
+    {
+      "reuse": 23.570802994072437,
+      "baseline": 40.902836015447974
+    },
+    {
+      "baseline": 40.913916018325835,
+      "reuse": 23.65192398428917
+    },
+    {
+      "reuse": 23.611732991412282,
+      "baseline": 40.93097598524764
+    },
+    {
+      "baseline": 40.94818601151928,
+      "reuse": 23.60447304090485
+    },
+    {
+      "reuse": 23.559833003673702,
+      "baseline": 40.90318601811305
+    },
+    {
+      "baseline": 40.9575859666802,
+      "reuse": 23.706273990683258
+    },
+    {
+      "reuse": 23.54755299165845,
+      "baseline": 40.91276600956917
+    },
+    {
+      "baseline": 40.916756028309464,
+      "reuse": 23.573223035782576
+    },
+    {
+      "reuse": 23.644983011763543,
+      "baseline": 40.90132599230856
+    },
+    {
+      "baseline": 40.91151600005105,
+      "reuse": 23.646823945455253
+    },
+    {
+      "reuse": 23.594083031639457,
+      "baseline": 40.91212496859953
+    },
+    {
+      "baseline": 41.32693004794419,
+      "reuse": 23.73751497361809
+    },
+    {
+      "reuse": 23.59668305143714,
+      "baseline": 40.996035968419164
+    },
+    {
+      "baseline": 40.93499598093331,
+      "reuse": 23.658854013774544
+    },
+    {
+      "reuse": 23.62210297724232,
+      "baseline": 40.92729598050937
+    },
+    {
+      "baseline": 40.93310597818345,
+      "reuse": 24.06366798095405
+    },
+    {
+      "reuse": 23.675243952311575,
+      "baseline": 40.896086022257805
+    },
+    {
+      "baseline": 40.87227501440793,
+      "reuse": 23.63683399744332
+    },
+    {
+      "reuse": 23.677243967540562,
+      "baseline": 40.90401600115001
+    }
+  ],
+  "mean_ms": {
+    "baseline": 40.93912610260304,
+    "reuse": 23.648986194166355
+  },
+  "median_ms": {
+    "baseline": 40.9133410139475,
+    "reuse": 23.62946848734282
+  },
+  "date": "2026-12-22",
+  "warmup_pairs": 4,
+  "measured_pairs": 20,
+  "mask_row": 0,
+  "exact_rows": 240,
+  "exact_outputs": [
+    "y",
+    "dQ",
+    "dK",
+    "dV"
+  ],
+  "dtype": "BF16",
+  "scope": "Single-chip attention probe after packaging. No training updates."
+}

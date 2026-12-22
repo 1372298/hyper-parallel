@@ -1,0 +1,221 @@
+{
+  "date": "2026-12-22",
+  "base_commit": "5d16466eec961198cdde9de3bf1aff6b8613dcb3",
+  "device": "Ascend910B3",
+  "env": {
+    "torch": "2.13.0+cpu",
+    "torch_npu": "2.13.0",
+    "cann": "9.2.0"
+  },
+  "dtype": "BF16",
+  "seed": 42,
+  "shape": [
+    [
+      1,
+      4,
+      4096,
+      128
+    ],
+    [
+      1,
+      2,
+      4096,
+      128
+    ],
+    [
+      1,
+      2,
+      4096,
+      128
+    ]
+  ],
+  "single_call": {
+    "baseline_ms": 1.7112789792008698,
+    "exact": true,
+    "parity": true,
+    "fallback": true,
+    "calls": {
+      "build": 3,
+      "reuse": 15
+    },
+    "median_ms": 1.099441957194358,
+    "required_calls": {
+      "reuse": 108,
+      "build": 4
+    },
+    "metrics": "bitwise y, dQ, dK, dV"
+  },
+  "attention": {
+    "warmup_pairs": 4,
+    "measured_pairs": 20,
+    "mask_row": 0,
+    "exact_rows": 240,
+    "exact_outputs": [
+      "y",
+      "dQ",
+      "dK",
+      "dV"
+    ],
+    "per_row_calls": {
+      "build": 1,
+      "reuse": 1
+    },
+    "checks": {
+      "exact": true,
+      "parity": true,
+      "fallback": true,
+      "calls": {
+        "build": 3,
+        "reuse": 15
+      },
+      "median_ms": 1.0735570103861392,
+      "required_calls": {
+        "reuse": 108,
+        "build": 4
+      },
+      "metrics": "bitwise y, dQ, dK, dV"
+    },
+    "groups_of_28_ms": [
+      {
+        "baseline": 40.91775702545419,
+        "reuse": 23.655208002310246
+      },
+      {
+        "reuse": 23.520226997788996,
+        "baseline": 40.934688004199415
+      },
+      {
+        "baseline": 40.9312269766815,
+        "reuse": 23.950912000145763
+      },
+      {
+        "reuse": 23.465465987101197,
+        "baseline": 40.98928801249713
+      },
+      {
+        "baseline": 40.92432698234916,
+        "reuse": 23.463126039132476
+      },
+      {
+        "reuse": 23.511166975367814,
+        "baseline": 40.94787797657773
+      },
+      {
+        "baseline": 40.90603702934459,
+        "reuse": 23.284803959541023
+      },
+      {
+        "reuse": 23.219734022859484,
+        "baseline": 40.91058700578287
+      },
+      {
+        "baseline": 40.92043702257797,
+        "reuse": 23.202944023068994
+      },
+      {
+        "reuse": 23.183653014712036,
+        "baseline": 40.91642698040232
+      },
+      {
+        "baseline": 40.94801703467965,
+        "reuse": 23.25325401034206
+      },
+      {
+        "reuse": 23.18515395745635,
+        "baseline": 40.93888698844239
+      },
+      {
+        "baseline": 40.93648697016761,
+        "reuse": 23.23914400767535
+      },
+      {
+        "reuse": 23.192253953311592,
+        "baseline": 40.955597010906786
+      },
+      {
+        "baseline": 40.92308698454872,
+        "reuse": 23.26111396541819
+      },
+      {
+        "reuse": 23.291083984076977,
+        "baseline": 40.95844802213833
+      },
+      {
+        "baseline": 40.92976701213047,
+        "reuse": 23.304445028770715
+      },
+      {
+        "reuse": 23.327204980887473,
+        "baseline": 40.93784705037251
+      },
+      {
+        "baseline": 40.90756695950404,
+        "reuse": 23.717748990748078
+      },
+      {
+        "reuse": 23.555598047096282,
+        "baseline": 40.93957698205486
+      }
+    ],
+    "mean_ms": {
+      "baseline": 40.93369670154061,
+      "reuse": 23.389212097390555
+    },
+    "median_ms": {
+      "baseline": 40.93295749044046,
+      "reuse": 23.297764506423846
+    }
+  },
+  "packed": {
+    "error_order": [
+      "y",
+      "dQ",
+      "dK",
+      "dV"
+    ],
+    "errors": [
+      {
+        "rel": 0.0002056924276985228,
+        "maximum": 0.00390625,
+        "equal": false
+      },
+      {
+        "rel": 0.00024197186576202512,
+        "maximum": 0.00390625,
+        "equal": false
+      },
+      {
+        "rel": 0.0003215857141185552,
+        "maximum": 0.0078125,
+        "equal": false
+      },
+      {
+        "rel": 1.5871286450419575e-05,
+        "maximum": 0.00390625,
+        "equal": false
+      }
+    ],
+    "baseline_ms": 1.698568492429331,
+    "packed_ms": 1.1072125344071537
+  },
+  "dryrun": {
+    "simulated_steps": 2,
+    "rank": 0
+  },
+  "training": {
+    "baseline_attempts": 1,
+    "decision": "crash",
+    "stage_seconds": {
+      "precheck": 73.1618722389685,
+      "cleanup": 1.3173261030460708
+    },
+    "cleanup": "PASS",
+    "reason": "All eight NPUs occupied by another job after the precheck probe.",
+    "updates": 0,
+    "measured_updates": 0,
+    "post_baseline_trials": 0,
+    "baseline_mfu_percent": null,
+    "candidate_mfu_percent": null,
+    "relative_gain": null
+  }
+}
